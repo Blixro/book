@@ -1,0 +1,173 @@
+# OpenAPI 3.0 stub for the ApnaDemand API.
+# Task 89 — machine-readable API stub. Expand per docs/technical/api.md
+# (Option A generates this automatically from route annotations).
+#
+# This stub documents the cross-cutting pieces (servers, auth, errors, health)
+# and enumerates the resource tags. Per-endpoint request/response schemas are
+# intentionally left to be generated from the routers or filled in incrementally.
+
+openapi: 3.0.3
+info:
+  title: ApnaDemand Event Booking Platform API
+  version: 1.0.0
+  description: >
+    Multi-vendor event booking platform API (banquet halls, hotels, salons,
+    tent houses, photography, catering, DJ). Modular monolith, JWT-authenticated,
+    with milestone payments, quote negotiation, and escrow.
+  contact:
+    name: ApnaDemand Engineering
+    email: ops@apnademand.com
+
+servers:
+  - url: https://api.apnademand.com/api/v1
+    description: Production
+  - url: https://staging-api.apnademand.com/api/v1
+    description: Staging
+  - url: http://localhost:4000/api/v1
+    description: Local development
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+    HealthStatus:
+      type: object
+      properties:
+        status: { type: string, example: ok }
+        timestamp: { type: string, format: date-time }
+        environment: { type: string }
+        version: { type: string }
+        database: { type: string, example: connected }
+        redis: { type: string, example: connected }
+  responses:
+    Unauthorized:
+      description: Missing or invalid bearer token
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ValidationError:
+      description: Request failed validation
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+security:
+  - bearerAuth: []
+
+tags:
+  - { name: Auth, description: Registration, login, tokens, OTP }
+  - { name: Users, description: Profiles and addresses }
+  - { name: Categories, description: Service categories }
+  - { name: Vendors, description: Vendor onboarding, KYC, listings }
+  - { name: Services, description: Vendor service listings }
+  - { name: Availability, description: Calendars and conflict detection }
+  - { name: Bookings, description: Bookings and milestone payments }
+  - { name: Quotes, description: Quote request and negotiation }
+  - { name: SiteVisits, description: Physical site visits }
+  - { name: Payments, description: Razorpay orders, capture, webhook }
+  - { name: Escrow, description: Escrow wallet ledger }
+  - { name: Settlements, description: Vendor settlements }
+  - { name: Cancellations, description: Cancellations and refunds }
+  - { name: Packages, description: Service packages/bundles }
+  - { name: Promotions, description: Promo codes }
+  - { name: Referrals, description: Referral program }
+  - { name: Reviews, description: Reviews and ratings }
+  - { name: Search, description: Search and ranking }
+  - { name: Upload, description: Media upload }
+  - { name: Notifications, description: Notifications and preferences }
+  - { name: Chat, description: Real-time chat }
+  - { name: Support, description: Support tickets and disputes }
+  - { name: Privacy, description: GDPR consent, export, deletion }
+  - { name: Admin, description: Admin operations }
+  - { name: Monitoring, description: Health, readiness, metrics }
+
+paths:
+  /monitoring/health:
+    get:
+      tags: [Monitoring]
+      summary: Liveness probe
+      security: []
+      responses:
+        '200':
+          description: Service is up
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  uptimeSeconds: { type: integer }
+
+  /monitoring/ready:
+    get:
+      tags: [Monitoring]
+      summary: Readiness probe (checks DB, Redis)
+      security: []
+      responses:
+        '200': { description: Ready }
+        '503': { description: Not ready (a required dependency is down) }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate and receive access + refresh tokens
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: Authenticated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accessToken: { type: string }
+                  refreshToken: { type: string }
+                  user: { type: object }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /payments/webhook:
+    post:
+      tags: [Payments]
+      summary: Razorpay webhook (HMAC-SHA256 verified via X-Razorpay-Signature)
+      security: []
+      parameters:
+        - in: header
+          name: X-Razorpay-Signature
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200': { description: Event accepted }
+        '400': { description: Signature verification failed }
+
+# NOTE: Remaining resource paths (vendors, bookings, quotes, escrow, search,
+# reviews, admin, etc.) are enumerated in docs/technical/api.md and should be
+# generated via swagger-jsdoc (Option A) or expanded here incrementally.

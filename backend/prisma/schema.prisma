@@ -1,0 +1,1431 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum UserRole {
+  USER
+  VENDOR
+  ADMIN
+  SUB_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  SUSPENDED
+}
+
+enum VendorType {
+  HOTEL
+  BANQUET_HALL
+  SALON
+  TENT_HOUSE
+  PHOTOGRAPHY
+  CATERING
+  DJ_MUSIC
+  FARM_HOUSE
+  MEHNDI
+  PANDIT
+  TRANSPORT
+  BAR
+  LIVE_STREAMING
+  CAKE
+  CHOREOGRAPHY
+}
+
+enum VendorStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum ServiceStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+}
+
+enum BookingType {
+  INSTANT
+  REQUEST
+  QUOTE_BASED
+  PACKAGE
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  DISPUTED
+}
+
+enum PaymentStatus {
+  PENDING
+  PARTIAL
+  PAID
+  REFUNDED
+  FAILED
+}
+
+enum MilestoneStatus {
+  PENDING
+  PAID
+  OVERDUE
+  WAIVED
+}
+
+enum PaymentGateway {
+  RAZORPAY
+  PAYU
+  STRIPE
+}
+
+enum TransactionType {
+  DEPOSIT
+  RELEASE
+  HOLD
+  REFUND
+  WITHDRAWAL
+  COMMISSION
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum SettlementStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum QuoteRequestStatus {
+  PENDING
+  QUOTED
+  NEGOTIATING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum QuoteStatus {
+  ACTIVE
+  COUNTERED
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum QuoteIssuedBy {
+  VENDOR
+  USER
+}
+
+enum SiteVisitStatus {
+  REQUESTED
+  CONFIRMED
+  COMPLETED
+  NO_SHOW
+  CANCELLED
+}
+
+enum ReviewStatus {
+  ACTIVE
+  INACTIVE
+  FLAGGED
+}
+
+enum CancellationRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  PROCESSED
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum FeaturedTier {
+  BRONZE
+  SILVER
+  GOLD
+  PLATINUM
+}
+
+enum PackageType {
+  PRE_BUILT
+  CUSTOM
+}
+
+// Tier ladder used by admin-defined package templates (and vendor offerings
+// derived from them). Mirrors the public pricing tiers: Basic → Royal.
+enum PackageTier {
+  BASIC
+  STANDARD
+  PREMIUM
+  GRAND
+  ROYAL
+}
+
+// How a package/template price should be interpreted on the storefront.
+enum PackagePriceUnit {
+  FIXED
+  PER_DAY
+  PER_NIGHT
+  PER_PLATE
+  PER_EVENT
+  PER_PERSON
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+  PUSH
+  WHATSAPP
+}
+
+enum ReferralStatus {
+  PENDING
+  COMPLETED
+  EXPIRED
+}
+
+// ============================================
+// CORE MODELS
+// ============================================
+
+// 1. User Model
+model User {
+  id             String     @id @default(uuid())
+  email          String     @unique
+  phone          String     @unique
+  passwordHash   String     @map("password_hash")
+  name           String
+  role           UserRole   @default(USER)
+  status         UserStatus @default(ACTIVE)
+  emailVerified  Boolean    @default(false) @map("email_verified")
+  phoneVerified  Boolean    @default(false) @map("phone_verified")
+  profilePicture String?    @map("profile_picture")
+
+  // User settings
+  preferences Json? // notification channel opt-in/out per type, language, currency
+  addresses   Json? // array of saved addresses
+
+  // Authentication tokens
+  refreshToken             String?   @map("refresh_token")
+  emailVerificationToken   String?   @map("email_verification_token")
+  emailVerificationExpires DateTime? @map("email_verification_expires")
+  passwordResetToken       String?   @map("password_reset_token")
+  passwordResetExpires     DateTime? @map("password_reset_expires")
+  phoneOtp                 String?   @map("phone_otp")
+  phoneOtpExpires          DateTime? @map("phone_otp_expires")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  vendor                    Vendor?
+  bookings                  Booking[]
+  payments                  Payment[]
+  quoteRequests             QuoteRequest[]
+  siteVisits                SiteVisit[]
+  reviews                   Review[]
+  referralsMade             Referral[]            @relation("Referrer")
+  referralsReceived         Referral[]            @relation("Referee")
+  notifications             Notification[]
+  supportTickets            SupportTicket[]
+  escrowWallet              EscrowWallet?
+  createdPackages           Package[]
+  cancellationRequests      CancellationRequest[]
+  auditLogs                 AuditLog[]
+  createdAvailabilityBlocks AvailabilityBlock[]
+  chatMessages              ChatMessage[]
+
+  @@index([email])
+  @@index([phone])
+  @@index([role])
+  @@map("users")
+}
+
+// 2. Vendor Model
+model Vendor {
+  id                      String       @id @default(uuid())
+  userId                  String       @unique @map("user_id")
+  businessName            String       @map("business_name")
+  businessTypes           VendorType[] @map("business_types")
+  gstNumber               String?      @map("gst_number")
+  panNumber               String       @map("pan_number")
+  registrationNumber      String?      @map("registration_number")
+  businessAddress         Json         @map("business_address")
+  serviceAreas            Json         @map("service_areas")
+  bankDetails             Json         @map("bank_details")
+  documents               Json?        @map("documents")
+  status                  VendorStatus @default(PENDING)
+  approvalDate            DateTime?    @map("approval_date")
+  rejectionReason         String?      @map("rejection_reason")
+  rating                  Decimal      @default(0) @db.Decimal(3, 2)
+  totalBookings           Int          @default(0) @map("total_bookings")
+  multiServiceEnabled     Boolean      @default(false) @map("multi_service_enabled")
+  // Multi-service upgrade request tracking. A vendor first requests the
+  // capability; an admin then approves it (which sets multiServiceEnabled),
+  // after which the vendor may add additional service types.
+  multiServiceRequested   Boolean      @default(false) @map("multi_service_requested")
+  multiServiceRequestedAt DateTime?    @map("multi_service_requested_at")
+  multiServiceRequestNote String?      @map("multi_service_request_note")
+  createdAt               DateTime     @default(now()) @map("created_at")
+  updatedAt               DateTime     @updatedAt @map("updated_at")
+
+  // Relations
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branches         VendorBranch[]
+  staff            VendorStaff[]
+  services         Service[]
+  bookings         Booking[]
+  payments         Payment[]
+  quoteRequests    QuoteRequest[]
+  siteVisits       SiteVisit[]
+  reviews          Review[]
+  escrowWallet     EscrowWallet?
+  settlements      Settlement[]
+  featuredListings FeaturedListing[]
+  leadBoosts       LeadBoost[]
+  payouts          VendorPayout[]
+  vendorPackages   VendorPackage[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([businessTypes])
+  @@index([rating(sort: Desc)])
+  @@map("vendors")
+}
+
+// 3. Vendor Branch Model
+model VendorBranch {
+  id        String   @id @default(uuid())
+  vendorId  String   @map("vendor_id")
+  name      String
+  address   Json
+  manager   String?
+  phone     String?
+  email     String?
+  status    String   @default("ACTIVE")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  vendor   Vendor        @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  staff    VendorStaff[]
+  services Service[]
+
+  @@index([vendorId])
+  @@map("vendor_branches")
+}
+
+// 4. Vendor Staff Model
+model VendorStaff {
+  id             String   @id @default(uuid())
+  vendorId       String   @map("vendor_id")
+  branchId       String?  @map("branch_id")
+  name           String
+  role           String
+  phone          String?
+  email          String?
+  photo          String?
+  experience     Int?
+  certifications String[]
+  portfolio      Json?
+  status         String   @default("ACTIVE")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  vendor Vendor        @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  branch VendorBranch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([vendorId])
+  @@index([branchId])
+  @@map("vendor_staff")
+}
+
+// 5. Category Model
+model Category {
+  id           String   @id @default(uuid())
+  name         String   @unique
+  slug         String   @unique
+  description  String?
+  icon         String?
+  displayOrder Int      @default(0) @map("display_order")
+  status       String   @default("ACTIVE")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  subCategories    SubCategory[]
+  services         Service[]
+  commissionRules  CommissionRule[]
+  packageTemplates PackageTemplate[]
+  serviceTemplates ServiceTemplate[]
+
+  @@index([slug])
+  @@map("categories")
+}
+
+// 6. Sub Category Model
+model SubCategory {
+  id           String   @id @default(uuid())
+  categoryId   String   @map("category_id")
+  name         String
+  slug         String
+  description  String?
+  displayOrder Int      @default(0) @map("display_order")
+  status       String   @default("ACTIVE")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  category Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  services Service[]
+  packageTemplates PackageTemplate[]
+  serviceTemplates ServiceTemplate[]
+
+  @@unique([categoryId, slug])
+  @@index([categoryId])
+  @@map("sub_categories")
+}
+
+// 7. Service Model
+model Service {
+  id                String        @id @default(uuid())
+  vendorId          String        @map("vendor_id")
+  branchId          String?       @map("branch_id")
+  serviceType       VendorType    @map("service_type")
+  name              String
+  description       String?
+  categoryId        String        @map("category_id")
+  subCategoryId     String?       @map("sub_category_id")
+  status            ServiceStatus @default(DRAFT)
+  featured          Boolean       @default(false)
+  rating            Decimal       @default(0) @db.Decimal(3, 2)
+  reviewCount       Int           @default(0) @map("review_count")
+  media             Json?
+  amenities         Json?
+  pricing           Json
+  availability      Json
+  policies          Json?
+  salonServices     Json?         @map("salon_services")
+  salonArtists      Json?         @map("salon_artists")
+  salonHomeService  Json?         @map("salon_home_service")
+  // Service-type specific configuration blobs. Each is stored as a single
+  // typed JSON object on the owning service, populated only for services of
+  // the matching serviceType. There is no dedicated relational model for
+  // these service types; their domain config lives entirely in these columns.
+  photographyConfig Json?         @map("photography_config")
+  cateringConfig    Json?         @map("catering_config")
+  djConfig          Json?         @map("dj_config")
+  tentHouseConfig   Json?         @map("tent_house_config")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  vendor             Vendor              @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  branch             VendorBranch?       @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  category           Category            @relation(fields: [categoryId], references: [id])
+  subCategory        SubCategory?        @relation(fields: [subCategoryId], references: [id])
+  roomTypes          RoomType[]
+  banquetHalls       BanquetHall[]
+  foodMenus          FoodMenu[]
+  decorationPackages DecorationPackage[]
+  bookings           Booking[]
+  bookingServices    BookingService[]
+  quoteRequests      QuoteRequest[]
+  siteVisits         SiteVisit[]
+  reviews            Review[]
+  availabilityBlocks AvailabilityBlock[]
+  featuredListings   FeaturedListing[]
+  leadBoosts         LeadBoost[]
+  vendorPackages     VendorPackage[]
+
+  @@index([vendorId])
+  @@index([categoryId])
+  @@index([serviceType])
+  @@index([status])
+  @@index([featured])
+  @@index([rating(sort: Desc)])
+  // Search/discovery and vendor dashboards filter on combinations of status +
+  // type/featured/vendor. Composites keep the common ACTIVE-only listings off a
+  // broad single-column scan.
+  @@index([status, serviceType])
+  @@index([status, featured])
+  @@index([vendorId, status])
+  @@map("services")
+}
+
+// 8. Room Type Model (for Hotels)
+model RoomType {
+  id                 String   @id @default(uuid())
+  serviceId          String   @map("service_id")
+  name               String
+  code               String
+  description        String?
+  roomSize           Int?     @map("room_size")
+  floor              String[]
+  view               String?
+  smoking            Boolean  @default(false)
+  bedConfig          Json     @map("bed_config")
+  bathroom           Json
+  amenities          Json
+  photos             Json?
+  virtualTour        Json?    @map("virtual_tour")
+  pricing            Json
+  occupancy          Json
+  totalRooms         Int      @map("total_rooms")
+  availableRooms     Int      @map("available_rooms")
+  roomNumbers        String[] @map("room_numbers")
+  cancellationPolicy Json?    @map("cancellation_policy")
+  houseRules         Json?    @map("house_rules")
+  packages           Json?
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([serviceId, code])
+  @@index([serviceId])
+  @@map("room_types")
+}
+
+// 9. Banquet Hall Model
+model BanquetHall {
+  id             String   @id @default(uuid())
+  serviceId      String   @map("service_id")
+  name           String
+  hallType       String   @map("hall_type")
+  capacity       Json
+  dimensions     Json
+  features       Json?
+  photos         Json?
+  virtualTours   Json?    @map("virtual_tours")
+  pricing        Json
+  seatingLayouts Json?    @map("seating_layouts")
+  policies       Json?
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([serviceId])
+  @@map("banquet_halls")
+}
+
+// 10. Food Menu Model
+model FoodMenu {
+  id            String   @id @default(uuid())
+  serviceId     String   @map("service_id")
+  name          String
+  menuType      String   @map("menu_type")
+  categories    Json
+  liveCounters  Json?    @map("live_counters")
+  perPlatePrice Decimal  @map("per_plate_price") @db.Decimal(10, 2)
+  minimumOrder  Int?     @map("minimum_order")
+  photos        Json?
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([serviceId])
+  @@map("food_menus")
+}
+
+// 11. Decoration Package Model
+model DecorationPackage {
+  id          String   @id @default(uuid())
+  serviceId   String   @map("service_id")
+  name        String
+  tier        String
+  description String?
+  inclusions  String[]
+  price       Decimal  @db.Decimal(10, 2)
+  photos      Json?
+  setupTime   Int?     @map("setup_time")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([serviceId])
+  @@map("decoration_packages")
+}
+
+// 12. Booking Model
+model Booking {
+  id                 String        @id @default(uuid())
+  bookingNumber      String        @unique @map("booking_number")
+  userId             String        @map("user_id")
+  vendorId           String        @map("vendor_id")
+  serviceId          String        @map("service_id")
+  serviceType        VendorType    @map("service_type")
+  bookingType        BookingType   @map("booking_type")
+  status             BookingStatus @default(PENDING)
+  eventType          String?       @map("event_type")
+  eventDate          DateTime      @map("event_date")
+  eventTime          String?       @map("event_time")
+  guestCount         Int?          @map("guest_count")
+  baseAmount         Decimal       @map("base_amount") @db.Decimal(12, 2)
+  discountAmount     Decimal       @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  taxAmount          Decimal       @map("tax_amount") @db.Decimal(12, 2)
+  platformFee        Decimal       @map("platform_fee") @db.Decimal(12, 2)
+  totalAmount        Decimal       @map("total_amount") @db.Decimal(12, 2)
+  paymentMethod      String?       @map("payment_method")
+  paymentStatus      PaymentStatus @default(PENDING) @map("payment_status")
+  agreementUrl       String?       @map("agreement_url")
+  agreementSigned    Boolean       @default(false) @map("agreement_signed")
+  agreementSignedAt  DateTime?     @map("agreement_signed_at")
+  specialRequests    String?       @map("special_requests")
+  cancellationReason String?       @map("cancellation_reason")
+  cancelledAt        DateTime?     @map("cancelled_at")
+  cancelledBy        String?       @map("cancelled_by")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  user                 User                  @relation(fields: [userId], references: [id])
+  vendor               Vendor                @relation(fields: [vendorId], references: [id])
+  service              Service               @relation(fields: [serviceId], references: [id])
+  bookingServices      BookingService[]
+  paymentMilestones    PaymentMilestone[]
+  payments             Payment[]
+  reviews              Review[]
+  siteVisits           SiteVisit[]
+  cancellationRequests CancellationRequest[]
+  escrowTransactions   EscrowTransaction[]
+  availabilityBlocks   AvailabilityBlock[]
+  chatRoom             ChatRoom?
+
+  @@index([userId])
+  @@index([vendorId])
+  @@index([serviceId])
+  @@index([status])
+  @@index([eventDate])
+  @@index([bookingNumber])
+  // Composite indexes for the role-aware list endpoints (GET /bookings,
+  // /my-bookings, /vendor-bookings) which filter by owner + status and order by
+  // createdAt. Single-column indexes force a filter+sort; these let Postgres
+  // satisfy the predicate and ordering from one index.
+  @@index([userId, status])
+  @@index([vendorId, status])
+  @@index([createdAt(sort: Desc)])
+  // Drives the scheduled jobs that scan by lifecycle state + event date
+  // (bookingStatus.job: CONFIRMED/IN_PROGRESS by eventDate; escrowAutoRelease:
+  // status IN(...) by eventDate). Composite avoids a full status-index scan.
+  @@index([status, eventDate])
+  // Expire unpaid PENDING bookings past their event date (bookingStatus.job).
+  @@index([status, paymentStatus, eventDate])
+  @@map("bookings")
+}
+
+// 13. Booking Services Model (for package bookings)
+model BookingService {
+  id             String   @id @default(uuid())
+  bookingId      String   @map("booking_id")
+  serviceId      String   @map("service_id")
+  serviceName    String?  @map("service_name")
+  amount         Decimal  @db.Decimal(12, 2)
+  customizations Json?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  // Relations
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  service Service @relation(fields: [serviceId], references: [id])
+
+  @@index([bookingId])
+  @@map("booking_services")
+}
+
+// 14. Payment Milestone Model
+model PaymentMilestone {
+  id            String          @id @default(uuid())
+  bookingId     String          @map("booking_id")
+  step          Int
+  name          String
+  description   String?
+  percentage    Decimal         @db.Decimal(5, 2)
+  amount        Decimal         @db.Decimal(12, 2)
+  dueDate       DateTime        @map("due_date")
+  status        MilestoneStatus @default(PENDING)
+  paidAt        DateTime?       @map("paid_at")
+  paymentId     String?         @map("payment_id")
+  lateFee       Decimal         @default(0) @map("late_fee") @db.Decimal(10, 2)
+  earlyDiscount Decimal         @default(0) @map("early_discount") @db.Decimal(10, 2)
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+
+  // Relations
+  booking  Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  payments Payment[]
+
+  @@unique([bookingId, step])
+  @@index([bookingId])
+  @@index([dueDate])
+  @@index([status])
+  // paymentReminder.job scans unpaid milestones in a due-date window:
+  // status IN(PENDING,OVERDUE) AND dueDate BETWEEN now..now+N. A composite on
+  // (status, dueDate) serves both the predicate and the range efficiently.
+  @@index([status, dueDate])
+  @@map("payment_milestones")
+}
+
+// 15. Payment Model
+model Payment {
+  id               String         @id @default(uuid())
+  orderId          String         @unique @map("order_id")
+  bookingId        String         @map("booking_id")
+  milestoneId      String?        @map("milestone_id")
+  userId           String         @map("user_id")
+  vendorId         String         @map("vendor_id")
+  amount           Decimal        @db.Decimal(12, 2)
+  currency         String         @default("INR")
+  status           PaymentStatus  @default(PENDING)
+  paymentMethod    String?        @map("payment_method")
+  gateway          PaymentGateway
+  gatewayOrderId   String?        @map("gateway_order_id")
+  gatewayPaymentId String?        @map("gateway_payment_id")
+  metadata         Json?
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  booking            Booking             @relation(fields: [bookingId], references: [id])
+  milestone          PaymentMilestone?   @relation(fields: [milestoneId], references: [id])
+  user               User                @relation(fields: [userId], references: [id])
+  vendor             Vendor              @relation(fields: [vendorId], references: [id])
+  escrowTransactions EscrowTransaction[]
+  featuredListings   FeaturedListing[]
+  leadBoosts         LeadBoost[]
+
+  @@index([bookingId])
+  @@index([userId])
+  @@index([vendorId])
+  @@index([status])
+  @@index([gatewayOrderId])
+  // Role-aware payment listing (GET /payments) filters by owner + status and
+  // orders by createdAt desc; these composites cover both access paths.
+  @@index([userId, status])
+  @@index([vendorId, status])
+  @@index([createdAt(sort: Desc)])
+  @@map("payments")
+}
+
+// 16. Escrow Wallet Model
+model EscrowWallet {
+  id            String   @id @default(uuid())
+  userId        String?  @unique @map("user_id")
+  vendorId      String?  @unique @map("vendor_id")
+  balance       Decimal  @default(0) @db.Decimal(15, 2)
+  lockedBalance Decimal  @default(0) @map("locked_balance") @db.Decimal(15, 2)
+  currency      String   @default("INR")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user         User?               @relation(fields: [userId], references: [id])
+  vendor       Vendor?             @relation(fields: [vendorId], references: [id])
+  transactions EscrowTransaction[]
+
+  @@index([userId])
+  @@index([vendorId])
+  @@map("escrow_wallets")
+}
+
+// 17. Escrow Transaction Model
+model EscrowTransaction {
+  id              String            @id @default(uuid())
+  walletId        String            @map("wallet_id")
+  bookingId       String?           @map("booking_id")
+  paymentId       String?           @map("payment_id")
+  transactionType TransactionType   @map("transaction_type")
+  amount          Decimal           @db.Decimal(12, 2)
+  status          TransactionStatus @default(PENDING)
+  fromParty       String?           @map("from_party")
+  toParty         String?           @map("to_party")
+  description     String?
+  metadata        Json?
+  createdAt       DateTime          @default(now()) @map("created_at")
+  completedAt     DateTime?         @map("completed_at")
+
+  // Relations
+  wallet  EscrowWallet @relation(fields: [walletId], references: [id])
+  booking Booking?     @relation(fields: [bookingId], references: [id])
+  payment Payment?     @relation(fields: [paymentId], references: [id])
+
+  @@index([walletId])
+  @@index([bookingId])
+  @@index([status])
+  // GET /escrow/transactions filters the caller's wallet ledger and orders by
+  // createdAt desc; the composite serves wallet-scoped, time-ordered reads.
+  @@index([walletId, createdAt(sort: Desc)])
+  @@map("escrow_transactions")
+}
+
+// 18. Settlement Model
+model Settlement {
+  id                String           @id @default(uuid())
+  vendorId          String           @map("vendor_id")
+  amount            Decimal          @db.Decimal(15, 2)
+  commissionAmount  Decimal          @map("commission_amount") @db.Decimal(12, 2)
+  tdsAmount         Decimal          @map("tds_amount") @db.Decimal(12, 2)
+  gstAmount         Decimal          @map("gst_amount") @db.Decimal(12, 2)
+  netAmount         Decimal          @map("net_amount") @db.Decimal(15, 2)
+  bookings          String[]
+  transactions      String[]
+  status            SettlementStatus @default(PENDING)
+  bankDetails       Json             @map("bank_details")
+  transferReference String?          @map("transfer_reference")
+  transferredAt     DateTime?        @map("transferred_at")
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
+
+  // Relations
+  vendor Vendor @relation(fields: [vendorId], references: [id])
+
+  @@index([vendorId])
+  @@index([status])
+  @@index([createdAt(sort: Desc)])
+  @@map("settlements")
+}
+
+// 19. Quote Request Model
+model QuoteRequest {
+  id           String             @id @default(uuid())
+  userId       String             @map("user_id")
+  vendorId     String             @map("vendor_id")
+  serviceId    String             @map("service_id")
+  eventType    String?            @map("event_type")
+  eventDate    DateTime           @map("event_date")
+  guestCount   Int?               @map("guest_count")
+  budget       Decimal?           @db.Decimal(12, 2)
+  requirements String?
+  status       QuoteRequestStatus @default(PENDING)
+  createdAt    DateTime           @default(now()) @map("created_at")
+  expiresAt    DateTime           @map("expires_at")
+
+  // Relations
+  user    User    @relation(fields: [userId], references: [id])
+  vendor  Vendor  @relation(fields: [vendorId], references: [id])
+  service Service @relation(fields: [serviceId], references: [id])
+  quotes  Quote[]
+
+  @@index([userId])
+  @@index([vendorId])
+  @@index([status])
+  // quoteExpiration.job: findMany where expiresAt < now AND status IN(open...).
+  @@index([status, expiresAt])
+  @@map("quote_requests")
+}
+
+// 20. Quote Model
+model Quote {
+  id         String        @id @default(uuid())
+  requestId  String        @map("request_id")
+  version    Int           @default(1)
+  issuedBy   QuoteIssuedBy @map("issued_by")
+  items      Json
+  subtotal   Decimal       @db.Decimal(12, 2)
+  discount   Decimal       @default(0) @db.Decimal(12, 2)
+  taxes      Decimal       @db.Decimal(12, 2)
+  total      Decimal       @db.Decimal(12, 2)
+  notes      String?
+  validUntil DateTime      @map("valid_until")
+  status     QuoteStatus   @default(ACTIVE)
+  createdAt  DateTime      @default(now()) @map("created_at")
+
+  // Relations
+  request QuoteRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, version])
+  @@index([requestId])
+  // quoteExpiration.job: updateMany where validUntil < now AND status IN(...).
+  @@index([status, validUntil])
+  @@map("quotes")
+}
+
+// 21. Site Visit Model
+model SiteVisit {
+  id             String          @id @default(uuid())
+  userId         String          @map("user_id")
+  vendorId       String          @map("vendor_id")
+  serviceId      String          @map("service_id")
+  preferredSlots Json            @map("preferred_slots")
+  confirmedSlot  Json?           @map("confirmed_slot")
+  status         SiteVisitStatus @default(REQUESTED)
+  feedback       Json?
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  // Relations
+  user      User     @relation(fields: [userId], references: [id])
+  vendor    Vendor   @relation(fields: [vendorId], references: [id])
+  service   Service  @relation(fields: [serviceId], references: [id])
+  booking   Booking? @relation(fields: [bookingId], references: [id])
+  bookingId String?  @map("booking_id")
+
+  @@index([userId])
+  @@index([vendorId])
+  @@index([status])
+  // Site-visit dashboards list a vendor's (or user's) visits filtered by status.
+  @@index([vendorId, status])
+  @@index([userId, status])
+  @@map("site_visits")
+}
+
+// 22. Review Model
+model Review {
+  id                String       @id @default(uuid())
+  bookingId         String       @map("booking_id")
+  userId            String       @map("user_id")
+  vendorId          String       @map("vendor_id")
+  serviceId         String       @map("service_id")
+  rating            Int
+  categoryRatings   Json?        @map("category_ratings")
+  comment           String?
+  photos            String[]
+  helpfulCount      Int          @default(0) @map("helpful_count")
+  verifiedBooking   Boolean      @default(true) @map("verified_booking")
+  vendorResponse    String?      @map("vendor_response")
+  vendorRespondedAt DateTime?    @map("vendor_responded_at")
+  status            ReviewStatus @default(ACTIVE)
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  // Relations
+  booking Booking @relation(fields: [bookingId], references: [id])
+  user    User    @relation(fields: [userId], references: [id])
+  vendor  Vendor  @relation(fields: [vendorId], references: [id])
+  service Service @relation(fields: [serviceId], references: [id])
+
+  @@unique([bookingId])
+  @@index([vendorId])
+  @@index([serviceId])
+  @@index([rating(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  // Review listings (vendor / service pages) are almost always scoped to
+  // status = ACTIVE; composites avoid filtering a hot single-column index.
+  @@index([vendorId, status])
+  @@index([serviceId, status])
+  @@map("reviews")
+}
+
+// 23. Commission Rule Model
+model CommissionRule {
+  id                   String    @id @default(uuid())
+  categoryId           String?   @map("category_id")
+  serviceType          String?   @map("service_type")
+  commissionPercentage Decimal   @map("commission_percentage") @db.Decimal(5, 2)
+  minAmount            Decimal?  @map("min_amount") @db.Decimal(12, 2)
+  maxAmount            Decimal?  @map("max_amount") @db.Decimal(12, 2)
+  effectiveFrom        DateTime  @map("effective_from")
+  effectiveUntil       DateTime? @map("effective_until")
+  status               String    @default("ACTIVE")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  category Category? @relation(fields: [categoryId], references: [id])
+
+  @@index([categoryId])
+  @@index([serviceType])
+  @@map("commission_rules")
+}
+
+// 24. Featured Listing Model
+model FeaturedListing {
+  id           String       @id @default(uuid())
+  vendorId     String       @map("vendor_id")
+  serviceId    String?      @map("service_id")
+  tier         FeaturedTier
+  price        Decimal      @db.Decimal(10, 2)
+  durationDays Int          @map("duration_days")
+  startDate    DateTime     @map("start_date")
+  endDate      DateTime     @map("end_date")
+  impressions  Int          @default(0)
+  clicks       Int          @default(0)
+  status       String       @default("ACTIVE")
+  paymentId    String?      @map("payment_id")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  // Relations
+  vendor  Vendor   @relation(fields: [vendorId], references: [id])
+  service Service? @relation(fields: [serviceId], references: [id])
+  payment Payment? @relation(fields: [paymentId], references: [id])
+
+  @@index([vendorId])
+  @@index([endDate])
+  @@index([status])
+  // Active-listing resolution (search ranking / featured carousels) selects
+  // status = ACTIVE with endDate >= now; the composite covers that hot path.
+  @@index([status, endDate])
+  @@map("featured_listings")
+}
+
+// 25. Lead Boost Model
+model LeadBoost {
+  id             String   @id @default(uuid())
+  vendorId       String   @map("vendor_id")
+  serviceId      String?  @map("service_id")
+  packageType    String   @map("package_type")
+  leadsPurchased Int      @map("leads_purchased")
+  leadsConsumed  Int      @default(0) @map("leads_consumed")
+  price          Decimal  @db.Decimal(10, 2)
+  validFrom      DateTime @map("valid_from")
+  validUntil     DateTime @map("valid_until")
+  status         String   @default("ACTIVE")
+  paymentId      String?  @map("payment_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  vendor  Vendor   @relation(fields: [vendorId], references: [id])
+  service Service? @relation(fields: [serviceId], references: [id])
+  payment Payment? @relation(fields: [paymentId], references: [id])
+
+  @@index([vendorId])
+  @@index([validUntil])
+  @@map("lead_boosts")
+}
+
+// 26. Referral Model
+model Referral {
+  id             String         @id @default(uuid())
+  referrerId     String         @map("referrer_id")
+  refereeId      String         @map("referee_id")
+  referralCode   String         @unique @map("referral_code")
+  status         ReferralStatus @default(PENDING)
+  rewardAmount   Decimal?       @map("reward_amount") @db.Decimal(10, 2)
+  rewardCredited Boolean        @default(false) @map("reward_credited")
+  bookingId      String?        @map("booking_id")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  referrer User @relation("Referrer", fields: [referrerId], references: [id])
+  referee  User @relation("Referee", fields: [refereeId], references: [id])
+
+  @@index([referrerId])
+  @@index([refereeId])
+  @@index([referralCode])
+  @@map("referrals")
+}
+
+// 27. Notification Model
+model Notification {
+  id        String                @id @default(uuid())
+  userId    String                @map("user_id")
+  type      String
+  title     String
+  message   String
+  data      Json?
+  channels  NotificationChannel[]
+  read      Boolean               @default(false)
+  sent      Boolean               @default(false)
+  sentAt    DateTime?             @map("sent_at")
+  createdAt DateTime              @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([read])
+  @@index([createdAt(sort: Desc)])
+  // The notification bell lists a user's notifications and the unread count is
+  // read constantly; (userId, read) serves both the list filter and the count.
+  @@index([userId, read])
+  @@map("notifications")
+}
+
+// 28. Availability Block Model
+model AvailabilityBlock {
+  id           String   @id @default(uuid())
+  serviceId    String   @map("service_id")
+  resourceType String   @map("resource_type")
+  resourceId   String?  @map("resource_id")
+  startDate    DateTime @map("start_date")
+  endDate      DateTime @map("end_date")
+  startTime    String?  @map("start_time")
+  endTime      String?  @map("end_time")
+  reason       String?
+  bookingId    String?  @map("booking_id")
+  createdBy    String   @map("created_by")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  // Relations
+  service Service  @relation(fields: [serviceId], references: [id])
+  booking Booking? @relation(fields: [bookingId], references: [id])
+  creator User     @relation(fields: [createdBy], references: [id])
+
+  @@index([serviceId])
+  @@index([startDate, endDate])
+  @@map("availability_blocks")
+}
+
+// 29. Package Model
+model Package {
+  id                 String      @id @default(uuid())
+  name               String
+  description        String?
+  type               PackageType
+  services           Json
+  basePrice          Decimal     @map("base_price") @db.Decimal(12, 2)
+  discountPercentage Decimal?    @map("discount_percentage") @db.Decimal(5, 2)
+  finalPrice         Decimal     @map("final_price") @db.Decimal(12, 2)
+  createdBy          String?     @map("created_by")
+  status             String      @default("ACTIVE")
+  createdAt          DateTime    @default(now()) @map("created_at")
+  updatedAt          DateTime    @updatedAt @map("updated_at")
+
+  // Relations
+  creator User? @relation(fields: [createdBy], references: [id])
+
+  @@index([type])
+  @@index([createdBy])
+  @@map("packages")
+}
+
+// 29b. Service Template Model
+// Admin-defined "service blueprints" per category / sub-category / service
+// type. When a vendor creates a service they pick one of these; the whole
+// service form (description, amenities, pricing skeleton, policies, type
+// config) is pre-filled from the template so the vendor only has to tweak /
+// extend the details instead of authoring everything from scratch. The
+// template's package tiers (PackageTemplate rows linked via serviceTemplateId)
+// become the vendor's starter package options.
+model ServiceTemplate {
+  id            String      @id @default(uuid())
+  categoryId    String      @map("category_id")
+  subCategoryId String?     @map("sub_category_id")
+  serviceType   VendorType  @map("service_type")
+  name          String
+  description   String?
+  icon          String?
+  // Default service-detail blobs copied into the new Service on apply.
+  amenities     Json?       // array of amenity strings / groups
+  pricing       Json?       // pricing skeleton (fields the vendor fills in)
+  policies      Json?       // cancellation / booking policy defaults
+  inclusions    Json?       // array of { item, detail } shown on the listing
+  // Service-type specific configuration skeleton (only one is populated, to
+  // match Service.{photographyConfig|cateringConfig|djConfig|tentHouseConfig}).
+  typeConfig    Json?       @map("type_config")
+  highlights    String[]
+  displayOrder  Int         @default(0) @map("display_order")
+  status        String      @default("ACTIVE")
+  createdBy     String?     @map("created_by")
+  createdAt     DateTime    @default(now()) @map("created_at")
+  updatedAt     DateTime    @updatedAt @map("updated_at")
+
+  // Relations
+  category         Category          @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  subCategory      SubCategory?      @relation(fields: [subCategoryId], references: [id], onDelete: SetNull)
+  packageTemplates PackageTemplate[]
+
+  @@index([categoryId])
+  @@index([subCategoryId])
+  @@index([serviceType])
+  @@index([status])
+  @@index([categoryId, status])
+  @@map("service_templates")
+}
+
+// 29c. Package Template Model
+// Admin-defined catalogue of tier templates per category / sub-category. These
+// are the "blueprints" (Basic → Royal) a vendor can pick from when publishing
+// their own offering. They carry suggested pricing + default inclusions; the
+// vendor copies a template into a VendorPackage and overrides the price/details
+// (or creates a fully custom VendorPackage when no template fits).
+model PackageTemplate {
+  id            String           @id @default(uuid())
+  categoryId    String           @map("category_id")
+  subCategoryId String?          @map("sub_category_id")
+  serviceTemplateId String?      @map("service_template_id")
+  serviceType   VendorType?      @map("service_type")
+  name          String
+  tier          PackageTier
+  description   String?
+  suggestedPrice Decimal         @map("suggested_price") @db.Decimal(12, 2)
+  priceUnit     PackagePriceUnit @default(FIXED) @map("price_unit")
+  // Optional secondary price (e.g. catering Non-Veg per-plate alongside Veg).
+  altPrice      Decimal?         @map("alt_price") @db.Decimal(12, 2)
+  altPriceLabel String?          @map("alt_price_label")
+  capacity      String?
+  duration      String?
+  // Array of { item: string, detail: string } describing what's included.
+  inclusions    Json
+  highlights    String[]
+  displayOrder  Int              @default(0) @map("display_order")
+  status        String           @default("ACTIVE")
+  createdBy     String?          @map("created_by")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  // Relations
+  category       Category        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  subCategory    SubCategory?    @relation(fields: [subCategoryId], references: [id], onDelete: SetNull)
+  serviceTemplate ServiceTemplate? @relation(fields: [serviceTemplateId], references: [id], onDelete: SetNull)
+  vendorPackages VendorPackage[]
+
+  @@index([categoryId])
+  @@index([subCategoryId])
+  @@index([serviceTemplateId])
+  @@index([serviceType])
+  @@index([tier])
+  @@index([status])
+  @@index([categoryId, status])
+  @@map("package_templates")
+}
+
+// 29d. Vendor Package Model
+// A vendor's published package offering. May be derived from a PackageTemplate
+// (templateId set, isCustom = false) or authored from scratch (isCustom = true).
+model VendorPackage {
+  id          String           @id @default(uuid())
+  vendorId    String           @map("vendor_id")
+  serviceId   String?          @map("service_id")
+  templateId  String?          @map("template_id")
+  name        String
+  tier        PackageTier?
+  description String?
+  price       Decimal          @db.Decimal(12, 2)
+  priceUnit   PackagePriceUnit @default(FIXED) @map("price_unit")
+  inclusions  Json
+  isCustom    Boolean          @default(false) @map("is_custom")
+  status      String           @default("ACTIVE")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  // Relations
+  vendor   Vendor           @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  service  Service?         @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  template PackageTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@index([vendorId])
+  @@index([serviceId])
+  @@index([templateId])
+  @@index([vendorId, status])
+  @@map("vendor_packages")
+}
+
+// 30. Cancellation Request Model
+model CancellationRequest {
+  id              String                    @id @default(uuid())
+  bookingId       String                    @map("booking_id")
+  requestedBy     String                    @map("requested_by")
+  reason          String
+  refundAmount    Decimal                   @map("refund_amount") @db.Decimal(12, 2)
+  cancellationFee Decimal                   @default(0) @map("cancellation_fee") @db.Decimal(12, 2)
+  netRefund       Decimal                   @map("net_refund") @db.Decimal(12, 2)
+  status          CancellationRequestStatus @default(PENDING)
+  approvedBy      String?                   @map("approved_by")
+  processedAt     DateTime?                 @map("processed_at")
+  createdAt       DateTime                  @default(now()) @map("created_at")
+  updatedAt       DateTime                  @updatedAt @map("updated_at")
+
+  // Relations
+  booking   Booking @relation(fields: [bookingId], references: [id])
+  requester User    @relation(fields: [requestedBy], references: [id])
+
+  @@index([bookingId])
+  @@index([status])
+  @@map("cancellation_requests")
+}
+
+// 31. Support Ticket Model
+model SupportTicket {
+  id              String         @id @default(uuid())
+  ticketNumber    String         @unique @map("ticket_number")
+  userId          String         @map("user_id")
+  bookingId       String?        @map("booking_id")
+  subject         String
+  description     String
+  category        String
+  priority        TicketPriority @default(MEDIUM)
+  status          TicketStatus   @default(OPEN)
+  assignedTo      String?        @map("assigned_to")
+  // First time a support agent replied — used to track response SLA (Req 19.2).
+  firstResponseAt DateTime?      @map("first_response_at")
+  resolvedAt      DateTime?      @map("resolved_at")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  user     User            @relation(fields: [userId], references: [id])
+  messages TicketMessage[]
+
+  @@index([userId])
+  @@index([bookingId])
+  @@index([status])
+  @@index([assignedTo])
+  @@map("support_tickets")
+}
+
+// 31b. Support Ticket Message Model (Req 19.3 — in-ticket communication)
+// Threaded messages exchanged on a support ticket. Supports file attachments
+// (S3 URLs) and INTERNAL staff-only notes that are hidden from the customer.
+model TicketMessage {
+  id          String   @id @default(uuid())
+  ticketId    String   @map("ticket_id")
+  senderId    String   @map("sender_id")
+  senderRole  String   @map("sender_role")
+  message     String
+  attachments String[]
+  internal    Boolean  @default(false)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  // Relations
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId])
+  @@index([createdAt])
+  @@map("ticket_messages")
+}
+
+// 32. Audit Log Model
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?  @map("user_id")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  oldValues  Json?    @map("old_values")
+  newValues  Json?    @map("new_values")
+  ipAddress  String?  @map("ip_address")
+  userAgent  String?  @map("user_agent")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([createdAt(sort: Desc)])
+  @@map("audit_logs")
+}
+
+// 33. Vendor Payout Model
+// Tracks payouts to vendors. Created when a settlement is initiated and
+// transitions PENDING -> COMPLETED once the transfer is processed.
+model VendorPayout {
+  id          String    @id @default(uuid())
+  vendorId    String    @map("vendor_id")
+  amount      Decimal   @db.Decimal(15, 2)
+  status      String    @default("PENDING")
+  method      String?
+  reference   String?
+  notes       String?
+  processedAt DateTime? @map("processed_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId])
+  @@index([status])
+  @@index([createdAt(sort: Desc)])
+  @@map("vendor_payouts")
+}
+
+// 34. Chat Room Model  (Task 70 — live chat support)
+// One conversation thread per booking, shared by the customer and the vendor
+// (admins/support staff may also join for moderation). Storage lives in
+// PostgreSQL via Prisma to stay consistent with the rest of the platform (the
+// design's MongoDB option is not wired in this codebase). Real-time delivery is
+// layered on top via Socket.io booking rooms; this table is the source of truth.
+model ChatRoom {
+  id            String        @id @default(uuid())
+  bookingId     String        @unique @map("booking_id")
+  // ACTIVE while the booking is live; CLOSED once archived (no new messages).
+  status        String        @default("ACTIVE")
+  lastMessageAt DateTime?     @map("last_message_at")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  booking  Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  messages ChatMessage[]
+
+  @@index([bookingId])
+  @@index([status])
+  @@index([lastMessageAt(sort: Desc)])
+  @@map("chat_rooms")
+}
+
+// 35. Chat Message Model  (Task 70 — message storage + attachments)
+// A single message in a chat room. `attachments` holds S3 URLs (files are
+// uploaded via the existing /upload endpoints, mirroring support tickets).
+// `readAt` is stamped when the recipient first reads the message (there are
+// only two primary participants per booking room, so a single timestamp is
+// sufficient for read receipts).
+model ChatMessage {
+  id          String    @id @default(uuid())
+  roomId      String    @map("room_id")
+  senderId    String    @map("sender_id")
+  senderRole  String    @map("sender_role")
+  message     String
+  attachments String[]
+  readAt      DateTime? @map("read_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  room   ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sender User     @relation(fields: [senderId], references: [id])
+
+  @@index([roomId])
+  @@index([senderId])
+  @@index([createdAt])
+  @@map("chat_messages")
+}
+
+// 34. Platform Setting Model
+// Generic key/value store for platform-wide configuration managed from the
+// admin panel. The value is stored as JSON so it can hold scalars or objects.
+model PlatformSetting {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  value     Json
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([key])
+  @@map("platform_settings")
+}

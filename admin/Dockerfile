@@ -1,0 +1,29 @@
+# syntax=docker/dockerfile:1
+# ---------------------------------------------------------------------------
+# Admin panel — multi-stage build
+# Task 85.2 — Dockerfile for the admin frontend (React + Vite + TS)
+# ---------------------------------------------------------------------------
+
+# ---- Stage 1: build --------------------------------------------------------
+FROM node:20-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+ARG VITE_API_URL=/api/v1
+ARG VITE_APP_NAME="ApnaDemand Admin"
+ARG VITE_ENV=production
+ENV VITE_API_URL=$VITE_API_URL \
+    VITE_APP_NAME=$VITE_APP_NAME \
+    VITE_ENV=$VITE_ENV
+RUN npm run build
+
+# ---- Stage 2: runtime (nginx) ---------------------------------------------
+FROM nginx:1.27-alpine AS runtime
+RUN apk add --no-cache curl
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist /usr/share/nginx/html
+EXPOSE 80
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+  CMD curl -fsS http://localhost/ || exit 1
+CMD ["nginx", "-g", "daemon off;"]

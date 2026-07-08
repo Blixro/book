@@ -1,0 +1,75 @@
+# Deploy to STAGING (gated).
+#
+# Task 85.1 — Staging deployment stage.
+#
+# Gating:
+#   - Runs automatically only on pushes to `develop`, or manually via dispatch.
+#   - Uses the GitHub Environment `staging`, which can enforce required
+#     reviewers, wait timers and environment secrets in repo settings.
+#
+# This workflow performs a pull-based deploy over SSH: it connects to the
+# staging host and runs the docker compose stack with the freshly built images.
+#
+# Required environment secrets (configure under Settings -> Environments ->
+# staging). All values are placeholders and never committed:
+#   STAGING_SSH_HOST          staging server hostname / IP
+#   STAGING_SSH_USER          ssh user (e.g. deploy)
+#   STAGING_SSH_KEY           private key for the deploy user
+#   STAGING_DEPLOY_PATH       absolute path to the compose project on the host
+
+name: Deploy Staging
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to staging
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://staging.apnademand.com
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.STAGING_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "${{ secrets.STAGING_SSH_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Pull latest images and restart stack
+        run: |
+          ssh -i ~/.ssh/id_deploy \
+            "${{ secrets.STAGING_SSH_USER }}@${{ secrets.STAGING_SSH_HOST }}" \
+            "cd ${{ secrets.STAGING_DEPLOY_PATH }} && \
+             git pull --ff-only && \
+             docker compose -f docker-compose.prod.yml pull && \
+             docker compose -f docker-compose.prod.yml up -d --remove-orphans && \
+             docker compose -f docker-compose.prod.yml exec -T backend npm run db:migrate:prod && \
+             docker image prune -f"
+
+      - name: Smoke test - backend health
+        run: |
+          echo "Waiting for backend to become healthy..."
+          for i in $(seq 1 20); do
+            if curl -fsS https://staging-api.apnademand.com/health; then
+              echo "Backend healthy."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Backend did not become healthy in time." >&2
+          exit 1

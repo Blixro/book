@@ -1,0 +1,185 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: apnademand-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-apnademand}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-apnademand123}
+      POSTGRES_DB: ${POSTGRES_DB:-apnademand_db}
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - apnademand-network
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-apnademand}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: apnademand-redis
+    restart: unless-stopped
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis_data:/data
+    networks:
+      - apnademand-network
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-redis123}
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Elasticsearch
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    container_name: apnademand-elasticsearch
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    ports:
+      - '9200:9200'
+      - '9300:9300'
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    networks:
+      - apnademand-network
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -f http://localhost:9200/_cluster/health || exit 1']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # Kibana (Optional - for Elasticsearch management)
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.11.0
+    container_name: apnademand-kibana
+    restart: unless-stopped
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    ports:
+      - '5601:5601'
+    networks:
+      - apnademand-network
+    depends_on:
+      - elasticsearch
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -f http://localhost:5601/api/status || exit 1']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # ---------------------------------------------------------------------------
+  # Application services (Task 85.2 — local dev full stack).
+  #
+  # The infra services above (postgres/redis/elasticsearch/kibana) always start.
+  # The app services below belong to the "apps" profile so you can choose:
+  #   docker compose up -d                      # infra only
+  #   docker compose --profile apps up -d --build   # infra + apps
+  # ---------------------------------------------------------------------------
+
+  # Backend API
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: apnademand-backend
+    restart: unless-stopped
+    profiles: ['apps']
+    environment:
+      NODE_ENV: development
+      PORT: 4000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-apnademand}:${POSTGRES_PASSWORD:-apnademand123}@postgres:5432/${POSTGRES_DB:-apnademand_db}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis123}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis123}@redis:6379
+      ELASTICSEARCH_NODE: http://elasticsearch:9200
+      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me}
+      CORS_ORIGINS: http://localhost:5173,http://localhost:5174,http://localhost:5175
+    ports:
+      - '4000:4000'
+    networks:
+      - apnademand-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+
+  # User web app (customer)
+  user-web:
+    build:
+      context: ./fronted
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: /api/v1
+    container_name: apnademand-user-web
+    restart: unless-stopped
+    profiles: ['apps']
+    ports:
+      - '5173:80'
+    networks:
+      - apnademand-network
+    depends_on:
+      - backend
+
+  # Vendor panel
+  vendor-web:
+    build:
+      context: ./vendor
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: /api/v1
+    container_name: apnademand-vendor-web
+    restart: unless-stopped
+    profiles: ['apps']
+    ports:
+      - '5174:80'
+    networks:
+      - apnademand-network
+    depends_on:
+      - backend
+
+  # Admin panel
+  admin-web:
+    build:
+      context: ./admin
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: /api/v1
+    container_name: apnademand-admin-web
+    restart: unless-stopped
+    profiles: ['apps']
+    ports:
+      - '5175:80'
+    networks:
+      - apnademand-network
+    depends_on:
+      - backend
+
+networks:
+  apnademand-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  elasticsearch_data:
+    driver: local

@@ -1,0 +1,29 @@
+# Example variable values. Copy to prod.tfvars and fill in REAL values.
+# prod.tfvars is git-ignored — never commit real credentials.
+# Task 86.1 — codified infra. APPLY DEFERRED.
+
+aws_region  = "ap-south-1"
+environment = "production"
+
+# Existing network to attach to (create via a VPC module or console first).
+vpc_id                = "vpc-xxxxxxxx"
+private_subnet_ids    = ["subnet-aaaa", "subnet-bbbb"]
+app_security_group_id = "sg-app-xxxxxxxx"
+
+# RDS
+db_instance_class    = "db.t4g.medium"
+db_allocated_storage = 50
+db_name              = "apnademand_db"
+db_username          = "apnademand_app"
+db_password          = "CHANGE_ME_USE_SECRETS_MANAGER"
+db_multi_az          = true
+
+# Redis
+redis_node_type = "cache.t4g.small"
+
+# OpenSearch
+opensearch_instance_type  = "t3.small.search"
+opensearch_instance_count = 2
+
+# S3
+uploads_bucket_name = "apnademand-uploads-prod"

@@ -1,0 +1,91 @@
+# Deploy to PRODUCTION (gated, manual approval).
+#
+# Task 85.1 — Production deployment stage.
+#
+# Gating:
+#   - Triggered ONLY by pushing a semver tag (v*) or manual dispatch.
+#   - Uses the GitHub Environment `production`, which MUST be configured with
+#     required reviewers (manual approval) and an optional wait timer.
+#   - A database backup is taken before migrations run.
+#
+# Required environment secrets (Settings -> Environments -> production):
+#   PROD_SSH_HOST, PROD_SSH_USER, PROD_SSH_KEY, PROD_DEPLOY_PATH
+
+name: Deploy Production
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Git ref (tag/branch/sha) to deploy'
+        required: true
+        default: 'main'
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to production
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://apnademand.com
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref }}
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.PROD_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "${{ secrets.PROD_SSH_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Backup database before deploy
+        run: |
+          ssh -i ~/.ssh/id_deploy \
+            "${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SSH_HOST }}" \
+            "cd ${{ secrets.PROD_DEPLOY_PATH }} && \
+             docker compose -f docker-compose.prod.yml exec -T backend npm run db:backup"
+
+      - name: Pull images, migrate and restart stack
+        run: |
+          ssh -i ~/.ssh/id_deploy \
+            "${{ secrets.PROD_SSH_USER }}@${{ secrets.PROD_SSH_HOST }}" \
+            "cd ${{ secrets.PROD_DEPLOY_PATH }} && \
+             git fetch --all --tags && \
+             git checkout ${{ github.event.inputs.ref || github.ref_name }} && \
+             docker compose -f docker-compose.prod.yml pull && \
+             docker compose -f docker-compose.prod.yml run --rm backend npm run db:migrate:prod && \
+             docker compose -f docker-compose.prod.yml up -d --remove-orphans && \
+             docker image prune -f"
+
+      - name: Post-deploy verification - backend health
+        run: |
+          echo "Verifying production health endpoint..."
+          for i in $(seq 1 30); do
+            if curl -fsS https://api.apnademand.com/health; then
+              echo "Production backend healthy."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Production health check failed." >&2
+          exit 1
+
+      - name: Rollback note
+        if: failure()
+        run: |
+          echo "::error::Production deploy failed. Investigate and roll back with:"
+          echo "  docker compose -f docker-compose.prod.yml up -d <previous image tag>"
+          echo "  Restore DB from the backup taken in the 'Backup database' step if migrations were applied."

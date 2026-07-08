@@ -1,0 +1,157 @@
+# Production compose stack.
+# Task 85.2 — docker-compose for production.
+#
+# Differences from the local dev compose:
+#   - App services run from pre-built, tagged images (no local build).
+#   - No ports are published for the data stores (kept on the internal network).
+#   - A reverse proxy (nginx) terminates traffic and routes to the apps.
+#   - Secrets/config come from an .env file on the host (NEVER committed).
+#
+# Recommended: in real production use MANAGED data stores (AWS RDS,
+# ElastiCache, OpenSearch) and point DATABASE_URL / REDIS_URL /
+# ELASTICSEARCH_NODE at them, then remove the postgres/redis/elasticsearch
+# services below. They are included here for a self-hosted single-VM option.
+#
+# Usage on the host:
+#   docker compose -f docker-compose.prod.yml pull
+#   docker compose -f docker-compose.prod.yml run --rm backend npm run db:migrate:prod
+#   docker compose -f docker-compose.prod.yml up -d
+#
+# Image tags are controlled with the IMAGE_TAG variable (defaults to latest):
+#   IMAGE_TAG=v1.4.0 docker compose -f docker-compose.prod.yml up -d
+
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: apnademand-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - apnademand-network
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: apnademand-redis
+    restart: always
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    networks:
+      - apnademand-network
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    container_name: apnademand-elasticsearch
+    restart: always
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=true
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
+      - 'ES_JAVA_OPTS=-Xms1g -Xmx1g'
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    networks:
+      - apnademand-network
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -s -u elastic:${ELASTIC_PASSWORD} http://localhost:9200/_cluster/health || exit 1']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  backend:
+    image: ghcr.io/${GHCR_OWNER}/apnademand-backend:${IMAGE_TAG:-latest}
+    container_name: apnademand-backend
+    restart: always
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: ${REDIS_URL}
+      ELASTICSEARCH_NODE: ${ELASTICSEARCH_NODE}
+    networks:
+      - apnademand-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+
+  user-web:
+    image: ghcr.io/${GHCR_OWNER}/apnademand-user:${IMAGE_TAG:-latest}
+    container_name: apnademand-user-web
+    restart: always
+    networks:
+      - apnademand-network
+    depends_on:
+      - backend
+
+  vendor-web:
+    image: ghcr.io/${GHCR_OWNER}/apnademand-vendor:${IMAGE_TAG:-latest}
+    container_name: apnademand-vendor-web
+    restart: always
+    networks:
+      - apnademand-network
+    depends_on:
+      - backend
+
+  admin-web:
+    image: ghcr.io/${GHCR_OWNER}/apnademand-admin:${IMAGE_TAG:-latest}
+    container_name: apnademand-admin-web
+    restart: always
+    networks:
+      - apnademand-network
+    depends_on:
+      - backend
+
+  # Edge reverse proxy + TLS termination.
+  # Mount your nginx vhost + certs from the host (see docs/deployment/domain-ssl.md).
+  proxy:
+    image: nginx:1.27-alpine
+    container_name: apnademand-proxy
+    restart: always
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./deploy/nginx/prod.conf:/etc/nginx/conf.d/default.conf:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    networks:
+      - apnademand-network
+    depends_on:
+      - backend
+      - user-web
+      - vendor-web
+      - admin-web
+
+networks:
+  apnademand-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  elasticsearch_data:
+    driver: local
